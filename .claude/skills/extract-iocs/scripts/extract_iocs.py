@@ -180,6 +180,9 @@ REFANG = [
     (re.compile(r":\[//\]"), "://"),
     (re.compile(r"\s?[\[\(\{]\s*(?:\.|dot)\s*[\]\)\}]\s?", re.I), "."),
     (re.compile(r"\s?[\[\(\{]\s*(?:@|at)\s*[\]\)\}]\s?", re.I), "@"),
+    # half-bracket defangs some authors use: "pansy[.pw", "1.2.3[.4", "evil.]com"
+    (re.compile(r"(?<=[a-z0-9])\[\.(?=[a-z0-9])", re.I), "."),
+    (re.compile(r"(?<=[a-z0-9])\.\](?=[a-z0-9])", re.I), "."),
     (re.compile(r"\\\."), "."),
 ]
 
