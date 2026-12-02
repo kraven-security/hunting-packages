@@ -1,0 +1,42 @@
+// Application runtimes spawning labelled shell batches
+let runtimes = dynamic(["java", "node", "httpd", "apache2", "nginx"]); 
+DeviceProcessEvents 
+| where FileName in~ ("sh", "bash", "dash", "zsh") 
+| where InitiatingProcessFileName startswith "php" or InitiatingProcessFileName in~ (runtimes) 
+    or InitiatingProcessParentFileName startswith "php" or InitiatingProcessParentFileName in~ (runtimes) 
+| where ProcessCommandLine matches regex @"echo\s+['""]?(===|###|---)" 
+| summarize Batches = count(), DistinctCommands = dcount(ProcessCommandLine), 
+    FirstSeen = min(Timestamp), LastSeen = max(Timestamp) 
+    by DeviceId, DeviceName, InitiatingProcessFileName, bin(Timestamp, 15m) 
+| where Batches >= 5 
+| order by Batches desc 
+
+// Bursts of distinct commands from an application runtime
+DeviceProcessEvents 
+| where InitiatingProcessFileName startswith "php" or InitiatingProcessFileName in~ ("java", "node") 
+    or InitiatingProcessParentFileName startswith "php" or InitiatingProcessParentFileName in~ ("java", "node") 
+| summarize DistinctCommands = dcount(ProcessCommandLine), Events = count() 
+    by DeviceId, DeviceName, bin(Timestamp, 1m) 
+| where DistinctCommands >= 20 
+| order by DistinctCommands desc 
+
+// Credential and key file targeting from an application context
+DeviceProcessEvents 
+| where InitiatingProcessFileName startswith "php" or InitiatingProcessFileName in~ ("java", "node", "sh", "bash") 
+| where ProcessCommandLine has_any (".env", "db.inc", "credentials.php", "wp-config.php", "SerializedSystemIni.dat", 
+    "authorized_keys", "id_rsa", ".netrc", "DB_PASSWORD", "mysql.sql-auth.json", "proftpdpasswd") 
+| where ProcessCommandLine has_any ("cat ", "grep ", "find ", "head ", "tar ") 
+| project Timestamp, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine 
+
+// Public webhook and notification services used from servers
+DeviceNetworkEvents 
+| where RemoteUrl contains "ntfy.sh"
+| where InitiatingProcessFileName =~ "curl"
+| where InitiatingProcessCommandLine contains "--data-binary @"
+| join kind=leftsemi (DeviceInfo | where OSPlatform == "Linux" | distinct DeviceId) on DeviceId
+| project Timestamp, DeviceName, RemoteUrl, RemoteIP, RemotePort, InitiatingProcessFileName, InitiatingProcessCommandLine 
+
+// NTLM relay and coercion tooling on Linux
+DeviceProcessEvents 
+| where ProcessCommandLine has_any ("ntlmrelayx", "printerbug", "petitpotam", "certfnsh.asp", "--adcs", "certipy") 
+| project Timestamp, DeviceName, AccountName, ProcessCommandLine, InitiatingProcessCommandLine 
