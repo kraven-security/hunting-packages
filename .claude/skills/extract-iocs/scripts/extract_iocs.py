@@ -236,7 +236,11 @@ def hash_labelled(lines: list[str], i: int) -> bool:
 
 def uparse(u: str):
     """urlparse that also handles scheme-less "host/path" values."""
-    return urllib.parse.urlparse(u if "://" in u else "//" + u)
+    s = u if "://" in u else "//" + u
+    try:
+        return urllib.parse.urlparse(s)
+    except ValueError:  # e.g. unbalanced "[" / "]" left over from defanging
+        return urllib.parse.urlparse(s.replace("[", "").replace("]", ""))
 
 
 def sanitize(s: str, n: int = 200) -> str:
