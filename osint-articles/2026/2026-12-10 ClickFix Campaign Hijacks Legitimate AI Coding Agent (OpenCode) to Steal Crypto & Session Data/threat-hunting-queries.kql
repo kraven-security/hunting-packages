@@ -1,0 +1,59 @@
+// ClickFix downloader and installer execution
+// Finds PowerShell command lines with campaign-specific download indicators or i.ps1 combined with Unblock-File. Use matches as investigation leads and correlate them with process ancestry, downloaded files, and follow-on activity.
+DeviceProcessEvents
+| where Timestamp > ago(30d)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine contains "wln.ink/i"
+    or (ProcessCommandLine contains "i.ps1"
+        and ProcessCommandLine contains "Unblock-File")
+| project Timestamp, DeviceName, AccountName,
+    ProcessCommandLine, InitiatingProcessFileName,
+    InitiatingProcessCommandLine
+
+// Maintenance task and AI-task-runner execution
+// Finds process events referencing known task or script paths. Tasks registered through APIs may not expose their name in a process command line; correlate with task artifacts and available task events.
+DeviceProcessEvents
+| where Timestamp > ago(30d)
+| where ProcessCommandLine contains "PDFViewerMaintenance"
+    or ProcessCommandLine contains @"\PDFViewer\run-ai.ps1"
+    or ProcessCommandLine contains
+        @"\PDFViewer\maintenance\maintenance.ps1"
+| project Timestamp, DeviceName, AccountName, FileName,
+    ProcessCommandLine, InitiatingProcessFileName
+
+// OpenCode execution from the campaign directory
+// Combines the runtime name, campaign installation path, and unattended flag. Correlate legitimate OpenCode use with the campaign directory, configuration, and surrounding activity.
+DeviceProcessEvents
+| where Timestamp > ago(30d)
+| where FileName =~ "opencode.exe"
+| where FolderPath contains @"\PDFViewer\opencode"
+| where ProcessCommandLine contains "--auto"
+| project Timestamp, DeviceName, AccountName, FolderPath,
+    ProcessCommandLine, InitiatingProcessFileName,
+    InitiatingProcessCommandLine
+
+// Connections to campaign infrastructure
+// Normalizes hostnames where RemoteUrl contains either a hostname or a full URL. Use the recorded connections to scope infrastructure contact and correlate potential uploads with endpoint and network evidence. The historical mirror is included as a separate investigative pivot.
+DeviceNetworkEvents
+| where Timestamp > ago(30d)
+| extend UrlForParsing = iff(RemoteUrl contains "://",
+    RemoteUrl, strcat("https://", RemoteUrl))
+| extend Host = tolower(tostring(parse_url(UrlForParsing).Host))
+| where Host in~ ("wln.ink", "pt.macbookboost.pro",
+    "pt.macosboost.pro", "c.doghodl.com")
+| project Timestamp, DeviceName, Host, RemoteUrl,
+    RemoteIP, RemotePort, InitiatingProcessFileName,
+    InitiatingProcessCommandLine
+
+// Local staging and prompt/configuration artifacts
+// Finds creation or modification events for staging directories, archives, and AI-tasking files. Inspect the recovered artifacts and correlate the initiating process and network events to reconstruct collection and upload activity.
+DeviceFileEvents
+| where Timestamp > ago(30d)
+| where FolderPath contains @"\rescue_stage1"
+    or (FileName startswith "stage1_" and FileName endswith ".zip")
+    or (FolderPath contains @"\PDFViewer\ai"
+        and FileName in~ ("payload.json", "prompt.md",
+            "opencode.json", "attempt_run.cmd"))
+| project Timestamp, DeviceName, ActionType, FileName,
+    FolderPath, InitiatingProcessFileName,
+    InitiatingProcessCommandLine
